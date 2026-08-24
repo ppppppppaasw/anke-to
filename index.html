@@ -1,1 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>麻雀日程アンケート</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #f5f5f5; }
+    .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+    label { display: block; margin: 10px 0; font-size: 16px; }
+    button { width: 100%; padding: 12px; background: #07c160; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; }
+    .summary { font-size: 14px; color: #555; }
+  </style>
+</head>
+<body>
+  <h2>🀄 麻雀日程アンケート</h2>
+  <div class="card">
+    <h3>あなたの参加可能日</h3>
+    <form id="poll-form"></form>
+    <button onclick="submitAnswer()">回答を保存する</button>
+  </div>
 
+  <div class="card">
+    <h3>現在の全員の回答状況</h3>
+    <div id="summary-list" class="summary">読み込み中...</div>
+  </div>
+
+  <script>
+    const GAS_WEB_API_URL = 'YOUR_GAS_DEPLOYED_WEB_APP_URL';
+    let profile = null;
+
+    async function main() {
+      await liff.init({ liffId: "YOUR_LIFF_ID" });
+      if (!liff.isLoggedIn()) { liff.login(); return; }
+      profile = await liff.getProfile();
+      
+      loadData();
+    }
+
+    async function loadData() {
+      const res = await fetch(GAS_WEB_API_URL);
+      const data = await res.json();
+      
+      // 自分の過去回答を取得
+      const myAnswer = data.answers.find(a => a.userId === profile.userId);
+      const myDates = myAnswer ? myAnswer.dates.split(',') : [];
+
+      // フォーム生成
+      const form = document.getElementById('poll-form');
+      form.innerHTML = data.dates.map(d => `
+        <label>
+          <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
+        </label>
+      `).join('');
+
+      // 全員の一覧生成
+      const summary = document.getElementById('summary-list');
+      summary.innerHTML = data.answers.map(a => `
+        <p><strong>${a.userName}:</strong> ${a.dates || '参加不可'}</p>
+      `).join('');
+    }
+
+    async function submitAnswer() {
+      const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
+      
+      await fetch(GAS_WEB_API_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: profile.userId,
+          userName: profile.displayName,
+          dates: checked
+        })
+      });
+
+      alert('回答を保存しました！');
+      loadData();
+    }
+
+    main();
+  </script>
+</body>
+</html>
