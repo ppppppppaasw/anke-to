@@ -31,7 +31,7 @@
     let profile = null;
 
     async function main() {
-      await liff.init({ liffId: "https://liff.line.me/2011226073-l73laILA" });
+      await liff.init({ liffId: "2011226073-l73laILA" });
       if (!liff.isLoggedIn()) { liff.login(); return; }
       profile = await liff.getProfile();
       
