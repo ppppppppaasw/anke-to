@@ -55,11 +55,19 @@
       `).join('');
 
       // 全員の一覧生成
+      // 全員の一覧生成（日付ごとに参加者をグループ化）
       const summary = document.getElementById('summary-list');
-      summary.innerHTML = data.answers.map(a => `
-        <p><strong>${a.userName}:</strong> ${a.dates || '参加不可'}</p>
-      `).join('');
-    }
+
+      summary.innerHTML = data.dates.map(date => {
+        // その日付が含まれている回答者を抽出
+        const attendees = data.answers
+          .filter(a => a.dates && a.dates.split(',').map(d => d.trim()).includes(date))
+          .map(a => `${a.userName}(参加できる人)`);
+
+        const membersText = attendees.length > 0 ? attendees.join(' ') : '参加可能者なし';
+
+        return `<p><strong>${date}：</strong> ${membersText}</p>`;
+      }).join('');
 
     async function submitAnswer() {
       const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
