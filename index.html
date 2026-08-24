@@ -39,35 +39,48 @@
     }
 
     async function loadData() {
-      const res = await fetch(GAS_WEB_API_URL);
-      const data = await res.json();
-      
-      // 自分の過去回答を取得
-      const myAnswer = data.answers.find(a => a.userId === profile.userId);
-      const myDates = myAnswer ? myAnswer.dates.split(',') : [];
+      try {
+        const res = await fetch(GAS_WEB_API_URL);
+        const data = await res.json();
+    
+       // 自分の過去回答を取得
+        const myAnswer = data.answers ? data.answers.find(a => a.userId === profile.userId) : null;
+        const myDates = (myAnswer && myAnswer.dates) ? String(myAnswer.dates).split(',').map(d => d.trim()) : [];
 
-      // フォーム生成
-      const form = document.getElementById('poll-form');
-      form.innerHTML = data.dates.map(d => `
-        <label>
-          <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
-        </label>
-      `).join('');
+        // 1. フォーム（チェックボックス）生成
+        const form = document.getElementById('poll-form');
+        if (data.dates && data.dates.length > 0) {
+          form.innerHTML = data.dates.map(d => `
+            <label>
+              <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
+            </label>
+          `).join('');
+        } else {
+          form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
+        }
 
-      // 全員の一覧生成
-      // 全員の一覧生成（日付ごとに参加者をグループ化）
-      const summary = document.getElementById('summary-list');
+        // 2. 全員の一覧生成（日付ごとにグループ化）
+        const summary = document.getElementById('summary-list');
+        if (data.dates && data.dates.length > 0) {
+          summary.innerHTML = data.dates.map(date => {
+            // その日付が含まれている回答者を抽出
+            const attendees = (data.answers || [])
+              .filter(a => a.dates && String(a.dates).split(',').map(d => d.trim()).includes(date))
+              .map(a => `${a.userName}(参加できる人)`);
 
-      summary.innerHTML = data.dates.map(date => {
-        // その日付が含まれている回答者を抽出
-        const attendees = data.answers
-          .filter(a => a.dates && a.dates.split(',').map(d => d.trim()).includes(date))
-          .map(a => `${a.userName}(参加できる人)`);
+            const membersText = attendees.length > 0 ? attendees.join(' ') : '参加可能者なし';
 
-        const membersText = attendees.length > 0 ? attendees.join(' ') : '参加可能者なし';
+            return `<p><strong>${date}：</strong> ${membersText}</p>`;
+          }).join('');
+        } else {
+         summary.innerHTML = '回答データがありません。';
+        }
 
-        return `<p><strong>${date}：</strong> ${membersText}</p>`;
-      }).join('');
+      } catch (error) {
+        console.error('データ読み込みエラー:', error);
+        document.getElementById('summary-list').innerText = 'データの読み込みに失敗しました。';
+      }
+    }
 
     async function submitAnswer() {
       const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
