@@ -10,7 +10,43 @@
     .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
     label { display: block; margin: 10px 0; font-size: 16px; }
     button { width: 100%; padding: 12px; background: #07c160; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; }
-    .summary { font-size: 14px; color: #555; }
+    .summary { font-size: 14px; color: #333; }
+    
+    /* 日程ごとの枠スタイル */
+    .summary-item {
+      padding: 10px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      border: 1px solid #ddd;
+      background: #fafafa;
+    }
+    
+    /* 4人以上（開催決定）の目立つスタイル */
+    .summary-item.highlight {
+      border: 2px solid #07c160;
+      background: #eef9f2;
+    }
+    
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: bold;
+      margin-left: 6px;
+      background: #888;
+      color: white;
+    }
+    
+    .badge.ready {
+      background: #07c160;
+      font-size: 13px;
+    }
+
+    .members-text {
+      margin-top: 4px;
+      color: #555;
+    }
   </style>
 </head>
 <body>
@@ -42,8 +78,8 @@
       try {
         const res = await fetch(GAS_WEB_API_URL);
         const data = await res.json();
-    
-       // 自分の過去回答を取得
+        
+        // 自分の過去回答を取得
         const myAnswer = data.answers ? data.answers.find(a => a.userId === profile.userId) : null;
         const myDates = (myAnswer && myAnswer.dates) ? String(myAnswer.dates).split(',').map(d => d.trim()) : [];
 
@@ -59,7 +95,7 @@
           form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
         }
 
-        // 2. 全員の一覧生成（日付ごとにグループ化）
+        // 2. 全員の一覧生成（日付・時間帯ごとにグループ化）
         const summary = document.getElementById('summary-list');
         if (data.dates && data.dates.length > 0) {
           summary.innerHTML = data.dates.map(date => {
@@ -68,12 +104,26 @@
               .filter(a => a.dates && String(a.dates).split(',').map(d => d.trim()).includes(date))
               .map(a => `${a.userName}`);
 
-            const membersText = attendees.length > 0 ? attendees.join(' ') : '参加可能者なし';
+            const count = attendees.length;
+            const isReady = count >= 4; // 4人以上判定
+            
+            // 人数表示テキスト
+            const membersText = count > 0 ? `${attendees.join(' ')} <b>${count}人</b>` : '参加希望者なし (0人)';
+            
+            // バッジテキスト
+            const badgeHtml = isReady 
+              ? `<span class="badge ready">⭕ 開催可能 (${count}人)</span>`
+              : `<span class="badge">${count}名</span>`;
 
-            return `<p><strong>${date}：</strong> ${membersText}</p>`;
+            return `
+              <div class="summary-item ${isReady ? 'highlight' : ''}">
+                <div><strong>${date}</strong> ${badgeHtml}</div>
+                <div class="members-text">${membersText}</div>
+              </div>
+            `;
           }).join('');
         } else {
-         summary.innerHTML = '回答データがありません。';
+          summary.innerHTML = '回答データがありません。';
         }
 
       } catch (error) {
