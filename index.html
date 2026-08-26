@@ -81,119 +81,141 @@
     <div id="summary-list" class="summary">読み込み中...</div>
   </div>
 
-  <script>
-    const GAS_WEB_API_URL = 'https://script.google.com/macros/s/AKfycbyh1bgQuD3RHSY0q-GoPFZftAcYFJ4Vb43cAur8x4YqQrH-cXlNMuAgFMjQdcIjnwtI/exec';
-    let profile = null;
+<script>
+  const GAS_WEB_API_URL = 'https://script.google.com/macros/s/AKfycbyh1bgQuD3RHSY0q-GoPFZftAcYFJ4Vb43cAur8x4YqQrH-cXlNMuAgFMjQdcIjnwtI/exec';
+  let profile = null;
 
-    async function main() {
-      const btn = document.getElementById('save-btn');
-      try {
-        await liff.init({ liffId: "2011226073-l73laILA" });
-        if (!liff.isLoggedIn()) { liff.login(); return; }
-        profile = await liff.getProfile();
-        
-        await loadData();
-        
-        // ユーザー情報とデータのロードが完了したらボタンを有効化！
-        btn.disabled = false;
-        btn.innerText = '回答を保存する';
-      } catch (err) {
-        console.error('初期化エラー:', err);
-        btn.innerText = '読み込み失敗';
-      }
-    }
-
-    async function loadData() {
-      try {
-        const res = await fetch(GAS_WEB_API_URL);
-        const data = await res.json();
-        
-        // 自分の過去回答を取得
-        const myAnswer = data.answers ? data.answers.find(a => a.userId === profile.userId) : null;
-        const myDates = (myAnswer && myAnswer.dates) ? String(myAnswer.dates).split(',').map(d => d.trim()) : [];
-
-        // 1. フォーム（チェックボックス）生成
-        const form = document.getElementById('poll-form');
-        if (data.dates && data.dates.length > 0) {
-          form.innerHTML = data.dates.map(d => `
-            <label>
-              <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
-            </label>
-          `).join('');
-        } else {
-          form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
-        }
-
-        // 2. 全員の一覧生成（日付・時間帯ごとにグループ化）
-        const summary = document.getElementById('summary-list');
-        if (data.dates && data.dates.length > 0) {
-          summary.innerHTML = data.dates.map(date => {
-            // その日付が含まれている回答者を抽出
-            const attendees = (data.answers || [])
-              .filter(a => a.dates && String(a.dates).split(',').map(d => d.trim()).includes(date))
-              .map(a => `${a.userName}`);
-
-            const count = attendees.length;
-            const isReady = count >= 4; // 4人以上判定
-            
-            // 人数表示テキスト
-            const membersText = count > 0 ? `${attendees.join(' ')} <b>${count}人</b>` : '参加希望者なし (0人)';
-            
-            // バッジテキスト
-            const badgeHtml = isReady 
-              ? `<span class="badge ready">⭕ 開催可能 (${count}人)</span>`
-              : `<span class="badge">${count}名</span>`;
-
-            return `
-              <div class="summary-item ${isReady ? 'highlight' : ''}">
-                <div><strong>${date}</strong> ${badgeHtml}</div>
-                <div class="members-text">${membersText}</div>
-              </div>
-            `;
-          }).join('');
-        } else {
-          summary.innerHTML = '回答データがありません。';
-        }
-
-      } catch (error) {
-        console.error('データ読み込みエラー:', error);
-        document.getElementById('summary-list').innerText = 'データの読み込みに失敗しました。';
-      }
-    }
-
-    async function submitAnswer() {
-      const btn = document.getElementById('save-btn');
-      
-      // 連打防止：押された瞬間にボタンをグレーにして無効化
+  async function main() {
+    const btn = document.getElementById('save-btn');
+    try {
+      // 初期状態：ボタンを押せないようにロック
       btn.disabled = true;
-      btn.innerText = '送信中...';
+      btn.onclick = submitAnswer; // 通常時の動作（送信）をセット
+      btn.innerText = 'データを読み込み中...';
 
+      await liff.init({ liffId: "2011226073-l73laILA" });
+      if (!liff.isLoggedIn()) { liff.login(); return; }
+      profile = await liff.getProfile();
+      
+      await loadData();
+      
+      // 読み込み成功時：ボタンを有効化
+      btn.disabled = false;
+      btn.innerText = '回答を保存する';
+
+    } catch (err) {
+      console.error('初期化エラー:', err);
+      setReloadButton(); // エラー時は「再読み込みボタン」に変える
+    }
+  }
+
+  async function loadData() {
+    try {
+      const res = await fetch(GAS_WEB_API_URL);
+      if (!res.ok) throw new Error('ネットワークエラー');
+      
+      const data = await res.json();
+      
+      // 自分の過去回答を取得
+      const myAnswer = data.answers ? data.answers.find(a => a.userId === profile.userId) : null;
+      const myDates = (myAnswer && myAnswer.dates) ? String(myAnswer.dates).split(',').map(d => d.trim()) : [];
+
+      // 1. フォーム（チェックボックス）生成
+      const form = document.getElementById('poll-form');
+      if (data.dates && data.dates.length > 0) {
+        form.innerHTML = data.dates.map(d => `
+          <label>
+            <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
+          </label>
+        `).join('');
+      } else {
+        form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
+      }
+
+      // 2. 全員の一覧生成
+      const summary = document.getElementById('summary-list');
+      if (data.dates && data.dates.length > 0) {
+        summary.innerHTML = data.dates.map(date => {
+          const attendees = (data.answers || [])
+            .filter(a => a.dates && String(a.dates).split(',').map(d => d.trim()).includes(date))
+            .map(a => `${a.userName}`);
+
+          const count = attendees.length;
+          const isReady = count >= 4;
+          
+          const membersText = count > 0 ? `${attendees.join(' ')} <b>${count}人</b>` : '参加希望者なし (0人)';
+          const badgeHtml = isReady 
+            ? `<span class="badge ready">⭕ 開催可能 (${count}人)</span>`
+            : `<span class="badge">${count}名</span>`;
+
+          return `
+            <div class="summary-item ${isReady ? 'highlight' : ''}">
+              <div><strong>${date}</strong> ${badgeHtml}</div>
+              <div class="members-text">${membersText}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        summary.innerHTML = '回答データがありません。';
+      }
+
+    } catch (error) {
+      console.error('データ読み込みエラー:', error);
+      document.getElementById('summary-list').innerText = 'データの読み込みに失敗しました。';
+      throw error; // エラーをcatchさせてメイン処理に伝える
+    }
+  }
+
+  // エラー時に「再読み込みボタン」へ切り替える処理
+  function setReloadButton() {
+    const btn = document.getElementById('save-btn');
+    btn.disabled = false; // ボタンを押せる状態にする
+    btn.style.background = '#f44336'; // 目立つように赤色に変更
+    btn.innerText = '🔄 再読み込みする';
+    btn.onclick = function() {
+      location.reload(); // 画面を再読み込み（リロード）
+    };
+  }
+
+  async function submitAnswer() {
+    const btn = document.getElementById('save-btn');
+    
+    // 連打防止：送信中のロック
+    btn.disabled = true;
+    btn.innerText = '送信中...';
+
+    try {
+      const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
+      
+      await fetch(GAS_WEB_API_URL, {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: profile.userId,
+          userName: profile.displayName,
+          dates: checked
+        })
+      });
+
+      alert('回答を保存しました！');
+      
+      // 保存後の再ロードで失敗した時もケア
       try {
-        const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
-        
-        await fetch(GAS_WEB_API_URL, {
-          method: 'POST',
-          body: JSON.stringify({
-            userId: profile.userId,
-            userName: profile.displayName,
-            dates: checked
-          })
-        });
-
-        alert('回答を保存しました！');
         await loadData();
-        
-      } catch (error) {
-        console.error('送信エラー:', error);
-        alert('送信に失敗しました。もう一度お試しください。');
-      } finally {
-        // 送信完了・エラー発生時どちらでもボタンを再有効化
         btn.disabled = false;
         btn.innerText = '回答を保存する';
+      } catch (e) {
+        setReloadButton();
       }
+      
+    } catch (error) {
+      console.error('送信エラー:', error);
+      alert('送信に失敗しました。もう一度お試しください。');
+      btn.disabled = false;
+      btn.innerText = '回答を保存する';
     }
+  }
 
-    main();
-  </script>
+  main();
+</script>
 </body>
 </html>
