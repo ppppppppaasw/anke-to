@@ -9,17 +9,17 @@
     body { font-family: sans-serif; padding: 20px; background: #f5f5f5; }
     .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
     label { display: block; margin: 10px 0; font-size: 16px; }
-    
+
     /* ボタンのスタイル調整（disabled時の見た目も追加） */
-    button { 
-      width: 100%; 
-      padding: 12px; 
-      background: #07c160; 
-      color: white; 
-      border: none; 
-      border-radius: 6px; 
-      font-size: 16px; 
-      font-weight: bold; 
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #07c160;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: bold;
       cursor: pointer;
       transition: background 0.2s;
     }
@@ -29,7 +29,7 @@
     }
 
     .summary { font-size: 14px; color: #333; }
-    
+
     /* 日程ごとの枠スタイル */
     .summary-item {
       padding: 10px;
@@ -38,13 +38,13 @@
       border: 1px solid #ddd;
       background: #fafafa;
     }
-    
+
     /* 4人以上（開催決定）の目立つスタイル */
     .summary-item.highlight {
       border: 2px solid #07c160;
       background: #eef9f2;
     }
-    
+
     .badge {
       display: inline-block;
       padding: 2px 8px;
@@ -55,7 +55,7 @@
       background: #888;
       color: white;
     }
-    
+
     .badge.ready {
       background: #07c160;
       font-size: 13px;
@@ -65,12 +65,23 @@
       margin-top: 4px;
       color: #555;
     }
+
+    /* 代理回答の切り替え */
+    #target-area { display: none; margin-bottom: 8px; font-size: 14px; }
+    #target-select { width: 100%; padding: 8px; font-size: 16px; border-radius: 6px; border: 1px solid #ccc; margin-top: 4px; }
+    .proxy-note { font-size: 12px; color: #c2410c; margin-top: 4px; }
   </style>
 </head>
 <body>
   <h2>🀄 麻雀日程アンケート</h2>
   <div class="card">
     <h3>あなたの参加可能日</h3>
+    <!-- 代理回答できる人にだけ表示される -->
+    <div id="target-area">
+      誰の回答を入力しますか？
+      <select id="target-select" onchange="onTargetChange()"></select>
+      <div id="proxy-note" class="proxy-note"></div>
+    </div>
     <form id="poll-form"></form>
     <!-- 初期状態では button に disabled を付けて押せない状態にしておきます -->
     <button id="save-btn" onclick="submitAnswer()" disabled>読み込み中...</button>
@@ -83,7 +94,18 @@
 
 <script>
   const GAS_WEB_API_URL = 'https://script.google.com/macros/s/AKfycbyh1bgQuD3RHSY0q-GoPFZftAcYFJ4Vb43cAur8x4YqQrH-cXlNMuAgFMjQdcIjnwtI/exec';
+
+  // ===== 代理回答の設定 =====
+  // 「代理で答える人のLINEユーザーID」: [ 代理で答えてもらう人 ] の形で書く
+  // ユーザーIDは、回答が保存されているスプレッドシートの userId 列（U から始まる長い文字列）からコピーする
+  // userName は、まだ一度も回答していない人のための表示名（回答済みならシートの名前が優先されます）
+  const PROXY_MAP = {
+    // 例: 'U1234567890abcdef...(代理する人)': [ { userId: 'Uabcdef...(代理される人)', userName: 'たろう' } ],
+  };
+
   let profile = null;
+  let cachedData = null;   // 最後に読み込んだアンケートデータ
+  let target = null;       // 今回答を入力している相手 { userId, userName }
 
   async function main() {
     const btn = document.getElementById('save-btn');
@@ -96,12 +118,14 @@
       await liff.init({ liffId: "2011226073-l73laILA" });
       if (!liff.isLoggedIn()) { liff.login(); return; }
       profile = await liff.getProfile();
-      
+      target = { userId: profile.userId, userName: profile.displayName };
+
       await loadData();
-      
+      setupTargetSelect();
+
       // 読み込み成功時：ボタンを有効化
       btn.disabled = false;
-      btn.innerText = '回答を保存する';
+      updateSaveButtonLabel();
 
     } catch (err) {
       console.error('初期化エラー:', err);
@@ -109,28 +133,75 @@
     }
   }
 
+  // 代理回答できる人だけに「誰の回答を入力するか」を表示する
+  function setupTargetSelect() {
+    const targets = PROXY_MAP[profile.userId] || [];
+    if (targets.length === 0) return;
+
+    const answers = (cachedData && cachedData.answers) || [];
+    const nameOf = t => (answers.find(a => a.userId === t.userId) || {}).userName || t.userName;
+
+    const select = document.getElementById('target-select');
+    select.innerHTML =
+      `<option value="${profile.userId}">自分（${profile.displayName}）</option>` +
+      targets.map(t => `<option value="${t.userId}">${nameOf(t)} の代理</option>`).join('');
+    document.getElementById('target-area').style.display = 'block';
+  }
+
+  function onTargetChange() {
+    const id = document.getElementById('target-select').value;
+    if (id === profile.userId) {
+      target = { userId: profile.userId, userName: profile.displayName };
+    } else {
+      const t = (PROXY_MAP[profile.userId] || []).find(x => x.userId === id);
+      const answers = (cachedData && cachedData.answers) || [];
+      const saved = answers.find(a => a.userId === id);
+      target = { userId: id, userName: (saved && saved.userName) || t.userName };
+    }
+    renderForm();
+    updateSaveButtonLabel();
+  }
+
+  function isProxy() {
+    return target && profile && target.userId !== profile.userId;
+  }
+
+  function updateSaveButtonLabel() {
+    const btn = document.getElementById('save-btn');
+    btn.innerText = isProxy() ? `${target.userName} さんの回答を保存する` : '回答を保存する';
+    document.getElementById('proxy-note').innerText = isProxy()
+      ? `※${target.userName} さんの代わりに回答しています。本人が後で回答すると上書きされます。`
+      : '';
+  }
+
+  // フォーム（チェックボックス）を、今選んでいる人の回答で表示する
+  function renderForm() {
+    const data = cachedData || {};
+    const theirAnswer = data.answers ? data.answers.find(a => a.userId === target.userId) : null;
+    const theirDates = (theirAnswer && theirAnswer.dates) ? String(theirAnswer.dates).split(',').map(d => d.trim()) : [];
+
+    const form = document.getElementById('poll-form');
+    if (data.dates && data.dates.length > 0) {
+      form.innerHTML = data.dates.map(d => `
+        <label>
+          <input type="checkbox" name="date" value="${d}" ${theirDates.includes(d) ? 'checked' : ''}> ${d}
+        </label>
+      `).join('');
+    } else {
+      form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
+    }
+  }
+
   async function loadData() {
     try {
       const res = await fetch(GAS_WEB_API_URL);
       if (!res.ok) throw new Error('ネットワークエラー');
-      
+
       const data = await res.json();
-      
-      // 自分の過去回答を取得
-      const myAnswer = data.answers ? data.answers.find(a => a.userId === profile.userId) : null;
-      const myDates = (myAnswer && myAnswer.dates) ? String(myAnswer.dates).split(',').map(d => d.trim()) : [];
+      cachedData = data;
 
       // 1. フォーム（チェックボックス）生成
-      const form = document.getElementById('poll-form');
-      if (data.dates && data.dates.length > 0) {
-        form.innerHTML = data.dates.map(d => `
-          <label>
-            <input type="checkbox" name="date" value="${d}" ${myDates.includes(d) ? 'checked' : ''}> ${d}
-          </label>
-        `).join('');
-      } else {
-        form.innerHTML = '<p>現在選択可能な日付はありません。</p>';
-      }
+      renderForm();
 
       // 2. 全員の一覧生成
       const summary = document.getElementById('summary-list');
@@ -142,9 +213,9 @@
 
           const count = attendees.length;
           const isReady = count >= 4;
-          
+
           const membersText = count > 0 ? `${attendees.join(' ')} <b>${count}人</b>` : '参加希望者なし (0人)';
-          const badgeHtml = isReady 
+          const badgeHtml = isReady
             ? `<span class="badge ready">⭕ 開催可能 (${count}人)</span>`
             : `<span class="badge">${count}名</span>`;
 
@@ -179,39 +250,39 @@
 
   async function submitAnswer() {
     const btn = document.getElementById('save-btn');
-    
+
     // 連打防止：送信中のロック
     btn.disabled = true;
     btn.innerText = '送信中...';
 
     try {
       const checked = Array.from(document.querySelectorAll('input[name="date"]:checked')).map(c => c.value);
-      
+
       await fetch(GAS_WEB_API_URL, {
         method: 'POST',
         body: JSON.stringify({
-          userId: profile.userId,
-          userName: profile.displayName,
+          userId: target.userId,      // 代理のときは相手のID・名前で保存する
+          userName: target.userName,
           dates: checked
         })
       });
 
-      alert('回答を保存しました！');
-      
+      alert(isProxy() ? `${target.userName} さんの回答を保存しました！` : '回答を保存しました！');
+
       // 保存後の再ロードで失敗した時もケア
       try {
         await loadData();
         btn.disabled = false;
-        btn.innerText = '回答を保存する';
+        updateSaveButtonLabel();
       } catch (e) {
         setReloadButton();
       }
-      
+
     } catch (error) {
       console.error('送信エラー:', error);
       alert('送信に失敗しました。もう一度お試しください。');
       btn.disabled = false;
-      btn.innerText = '回答を保存する';
+      updateSaveButtonLabel();
     }
   }
 
